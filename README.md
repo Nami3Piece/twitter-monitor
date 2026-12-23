@@ -105,11 +105,17 @@ pip install -r requirements.txt
 
 3. **配置环境变量**
 
+可用独立的 `MONITOR_SORSA_KEY` 恢复关键词监测。设置后，搜索词（含过滤条件）和回复对应的原帖 ID 会发送至 Sorsa。每页搜索和每次原帖读取分别请求，可能产生费用。日报单列成功次数，费用以服务商账单为准。切换时请从第一页开始。
+
+Sorsa 仅用于读取，不支持发帖、关注或取关。未设置该变量时仍走原来的 TwitterAPI.io 路径。
+
 创建 `.env` 文件：
 
 ```bash
-# Twitter API
-TWITTERAPI_KEY=your_twitter_api_key
+# X 只读监测（搜索和回复原帖）
+MONITOR_SORSA_KEY=your_sorsa_key
+# 旧版配置，密钥不可混用
+# TWITTERAPI_KEY=your_twitter_api_key
 
 # 项目关键词
 ARKREEN_KEYWORDS=DePIN Energy,Solar Energy,Renewable Energy,...

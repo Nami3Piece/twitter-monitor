@@ -100,6 +100,7 @@ async def _send_daily_report() -> None:
     tweet_count = await get_daily_tweet_count(today)
 
     twitter_calls = usage.get("twitter", 0)
+    sorsa_calls = usage.get("sorsa", 0)
     claude_calls = usage.get("claude", 0)
 
     total_keywords = sum(len(kws) for kws in PROJECTS.values())
@@ -110,10 +111,11 @@ async def _send_daily_report() -> None:
         f"📊 *Twitter Monitor 日报* — `{today}`",
         "",
         f"🐦 *X (Twitter) API*",
-        f"  • 搜索调用次数：`{twitter_calls}` 次",
+        f"  • TwitterAPI.io 搜索：`{twitter_calls}` 次",
+        f"  • Sorsa 搜索和原帖读取：`{sorsa_calls}` 次",
         f"  • 监控关键词数：`{total_keywords}` 个",
         f"  • 今日新抓推文：`{tweet_count}` 条",
-        f"  • 预估费用：`{twitter_cost_est}`",
+        f"  • TwitterAPI.io 预估费用（不含 Sorsa）：`{twitter_cost_est}`",
         "",
         f"🤖 *Claude API*",
         f"  • 调用次数：`{claude_calls}` 次",
