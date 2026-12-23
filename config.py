@@ -5,14 +5,11 @@ from dotenv import load_dotenv
 load_dotenv(override=True)
 
 
-def _require(key: str) -> str:
-    value = os.getenv(key)
-    if not value:
-        raise ValueError(f"Missing required environment variable: {key}")
-    return value
+MONITOR_SORSA_KEY = os.getenv("MONITOR_SORSA_KEY", "").strip()
+TWITTERAPI_KEY = os.getenv("TWITTERAPI_KEY", "").strip()
+if not (MONITOR_SORSA_KEY or TWITTERAPI_KEY):
+    raise ValueError("Set MONITOR_SORSA_KEY or TWITTERAPI_KEY for X reads")
 
-
-TWITTERAPI_KEY: str = _require("TWITTERAPI_KEY")
 POLL_INTERVAL: int = int(os.getenv("POLL_INTERVAL", "300"))
 TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "")
