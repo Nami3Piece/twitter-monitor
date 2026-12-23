@@ -1,18 +1,78 @@
 import time
+from email.utils import parsedate_to_datetime
 from typing import Dict, List, Optional, Tuple
 
 import httpx
 from loguru import logger
-from config import TWITTERAPI_KEY
+from config import MONITOR_SORSA_KEY, TWITTERAPI_KEY
 from db.database import record_api_call
 
 _HEADERS = {"X-API-Key": TWITTERAPI_KEY}
 BASE_URL = "https://api.twitterapi.io"
 
 
+def _monitor_tweet(row: Dict) -> Dict:
+    """Map a Sorsa result to the fields used by the keyword filters and SQLite."""
+    user = row["user"] if isinstance(row.get("user"), dict) else {}
+    joined = user.get("created_at") or ""
+    if joined:
+        try:
+            joined = parsedate_to_datetime(joined).date().isoformat()
+        except (ValueError, TypeError, OverflowError):
+            joined = ""
+    media = []
+    for item in row.get("entities") or []:
+        if not isinstance(item, dict) or item.get("type") not in ("photo", "video", "animated_gif"):
+            continue
+        url = item.get("preview") or (item.get("link") if item["type"] == "photo" else None)
+        if url:
+            media.append({"type": item["type"], "media_url_https": url})
+    return {
+        "id": row["id"], "text": row.get("full_text") or "",
+        "url": f"https://x.com/i/status/{row['id']}", "createdAt": row.get("created_at"),
+        "likeCount": row.get("likes_count"), "retweetCount": row.get("retweet_count"),
+        "replyCount": row.get("reply_count"), "viewCount": row.get("view_count"),
+        "isReply": row.get("is_reply"), "inReplyToId": row.get("in_reply_to_tweet_id"),
+        "inReplyToUsername": row.get("in_reply_to_username"),
+        "extendedEntities": {"media": media},
+        "author": {
+            "userName": user.get("username"), "name": user.get("display_name"),
+            "followers": user.get("followers_count"), "statusesCount": user.get("tweets_count"),
+            "createdAt": joined, "profilePicture": user.get("profile_image_url"),
+        },
+    }
+
+
+async def _read_sorsa(route: str, payload: Dict, timeout: int) -> Dict:
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        try:
+            response = await client.post(
+                f"https://api.sorsa.io/v3/{route}",
+                headers={"ApiKey": MONITOR_SORSA_KEY}, json=payload, follow_redirects=False,
+            )
+            response.raise_for_status()
+            data = response.json()
+        except httpx.HTTPStatusError as exc:
+            logger.warning(f"Sorsa {route} returned HTTP {exc.response.status_code}")
+            return {}
+        except (httpx.RequestError, ValueError):
+            logger.warning(f"Sorsa {route} failed to return JSON")
+            return {}
+    await record_api_call("sorsa")
+    return data if isinstance(data, dict) else {}
+
+
 async def search_tweets(
     query: str, cursor: Optional[str] = None
 ) -> Tuple[List[Dict], Optional[str]]:
+    if MONITOR_SORSA_KEY:
+        body = {"query": query, "order": "latest"}
+        if cursor:
+            body["next_cursor"] = cursor
+        data = await _read_sorsa("search-tweets", body, 30)
+        rows = [t for t in data.get("tweets") or [] if isinstance(t, dict) and t.get("id")]
+        return [_monitor_tweet(t) for t in rows], data.get("next_cursor") or None
+
     params: Dict = {"query": query, "queryType": "Latest"}
     if cursor:
         params["cursor"] = cursor
@@ -71,6 +131,10 @@ async def fetch_latest_tweets(query: str, max_pages: int = 1, since_hours: int =
 
 async def fetch_tweet_by_id(tweet_id: str) -> Optional[Dict]:
     """Fetch a single tweet by ID. Returns None if not found."""
+    if MONITOR_SORSA_KEY:
+        data = await _read_sorsa("tweet-info", {"tweet_link": tweet_id}, 15)
+        return _monitor_tweet(data) if tweet_id and data.get("id") == tweet_id else None
+
     async with httpx.AsyncClient(timeout=15) as client:
         try:
             resp = await client.get(
@@ -88,6 +152,8 @@ async def fetch_tweet_by_id(tweet_id: str) -> Optional[Dict]:
 
 async def follow_user(username: str) -> bool:
     """Follow a Twitter user via twitterapi.io. Returns True on success."""
+    if not TWITTERAPI_KEY:
+        return False
     async with httpx.AsyncClient(timeout=15) as client:
         try:
             resp = await client.post(
@@ -107,6 +173,8 @@ async def follow_user(username: str) -> bool:
 
 async def unfollow_user(username: str) -> bool:
     """Unfollow a Twitter user via twitterapi.io. Returns True on success."""
+    if not TWITTERAPI_KEY:
+        return False
     async with httpx.AsyncClient(timeout=15) as client:
         try:
             resp = await client.post(
